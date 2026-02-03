@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TRPG 聊天室 - 加入房间</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <div class="container">
+        <h1>🎲 TRPG 聊天室</h1>
+        <div class="form-container">
+            <h2>加入游戏房间</h2>
+            <form id="joinForm">
+                <div class="form-group">
+                    <label for="room_id">房间 ID：</label>
+                    <input type="text" id="room_id" name="room_id" required placeholder="请输入房间 ID..." autofocus>
+                    <small>从房间创建者处获取房间 ID</small>
+                </div>
+                
+                <div class="form-group">
+                    <label for="player_name">您的姓名：</label>
+                    <input type="text" id="player_name" name="player_name" required placeholder="请输入您的玩家姓名...">
+                </div>
+                
+                <div class="form-group">
+                    <label for="character_background">您的角色背景资料（包含属性、技能等）：</label>
+                    <textarea id="character_background" name="character_background" rows="8" placeholder="例如：&#10;姓名：张三&#10;职业：战士&#10;力量：16&#10;敏捷：12&#10;智力：10&#10;技能：剑术、格斗、生存"></textarea>
+                    <small>Game Keeper 会根据规则书和背景故事筛选有用的属性</small>
+                </div>
+                
+                <button type="submit">加入房间</button>
+                <a href="/" class="btn-secondary" style="margin-left: 10px;">返回首页</a>
+            </form>
+            
+            <div id="errorMessage" class="error-message hidden"></div>
+        </div>
+    </div>
+    
+    <script>
+        document.getElementById('joinForm').addEventListener('submit', (e) => {
+            e.preventDefault();
+            
+            const roomId = document.getElementById('room_id').value.trim();
+            const playerName = document.getElementById('player_name').value.trim();
+            const characterBackground = document.getElementById('character_background').value.trim();
+            
+            if (!roomId) {
+                showError('请输入房间 ID');
+                return;
+            }
+            
+            if (!playerName) {
+                showError('请输入您的姓名');
+                return;
+            }
+            
+            // Redirect to room with player info
+            const params = new URLSearchParams({
+                player: playerName,
+                background: characterBackground
+            });
+            window.location.href = '/room/' + roomId + '?' + params.toString();
+        });
+        
+        function showError(message) {
+            const errorDiv = document.getElementById('errorMessage');
+            errorDiv.textContent = message;
+            errorDiv.classList.remove('hidden');
+            setTimeout(() => {
+                errorDiv.classList.add('hidden');
+            }, 5000);
+        }
+    </script>
+</body>
+</html>

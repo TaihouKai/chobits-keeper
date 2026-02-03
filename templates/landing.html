@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TRPG 聊天室</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <style>
+        .landing-container {
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 40px 20px;
+            text-align: center;
+        }
+        
+        .landing-header {
+            margin-bottom: 50px;
+        }
+        
+        .landing-header h1 {
+            font-size: 3em;
+            margin-bottom: 10px;
+            color: #667eea;
+        }
+        
+        .landing-header p {
+            font-size: 1.2em;
+            color: #666;
+        }
+        
+        .action-cards {
+            display: flex;
+            gap: 30px;
+            justify-content: center;
+            flex-wrap: wrap;
+            margin-top: 40px;
+        }
+        
+        .action-card {
+            flex: 1;
+            min-width: 300px;
+            max-width: 350px;
+            background: white;
+            border-radius: 15px;
+            padding: 40px 30px;
+            box-shadow: 0 5px 20px rgba(0, 0, 0, 0.1);
+            transition: transform 0.3s, box-shadow 0.3s;
+            cursor: pointer;
+            text-decoration: none;
+            color: inherit;
+            display: block;
+        }
+        
+        .action-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.15);
+        }
+        
+        .action-card-icon {
+            font-size: 4em;
+            margin-bottom: 20px;
+        }
+        
+        .action-card h2 {
+            color: #667eea;
+            margin-bottom: 15px;
+        }
+        
+        .action-card p {
+            color: #666;
+            line-height: 1.6;
+        }
+    </style>
+</head>
+<body>
+    <div class="landing-container">
+        <div class="landing-header">
+            <h1>🎲 TRPG 聊天室</h1>
+            <p>与 AI 游戏主持人一起体验桌面角色扮演游戏</p>
+        </div>
+        
+        <div class="action-cards">
+            <a href="/create" class="action-card">
+                <div class="action-card-icon">✨</div>
+                <h2>创建房间</h2>
+                <p>创建新的 TRPG 游戏会话，设置背景故事和规则，邀请其他玩家加入</p>
+            </a>
+            
+            <a href="/join" class="action-card">
+                <div class="action-card-icon">🚪</div>
+                <h2>加入房间</h2>
+                <p>使用房间 ID 加入已存在的游戏会话，与其他玩家一起冒险</p>
+            </a>
+        </div>
+    </div>
+</body>
+</html>

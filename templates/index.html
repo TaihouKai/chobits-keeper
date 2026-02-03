@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TRPG 聊天室 - 创建游戏</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <div class="container">
+        <h1>🎲 TRPG 聊天室</h1>
+        <div class="form-container">
+            <h2>创建新游戏会话</h2>
+            <form id="createForm">
+                <div class="form-group">
+                    <label for="player_name">您的姓名：</label>
+                    <input type="text" id="player_name" name="player_name" required placeholder="玩家">
+                </div>
+                
+                <div class="form-group">
+                    <label for="character_background">角色背景资料（包含属性、技能等）：</label>
+                    <textarea id="character_background" name="character_background" rows="8" required placeholder="例如：&#10;姓名：张三&#10;职业：战士&#10;力量：16&#10;敏捷：12&#10;智力：10&#10;技能：剑术、格斗、生存"></textarea>
+                    <small>Game Keeper 会根据规则书和背景故事筛选有用的属性</small>
+                </div>
+                
+                <div class="form-group">
+                    <label for="num_players">玩家总数：</label>
+                    <input type="number" id="num_players" name="num_players" min="2" max="10" value="4" required>
+                </div>
+                
+                <div class="form-group">
+                    <label for="num_ai_players">AI 玩家数量：</label>
+                    <input type="number" id="num_ai_players" name="num_ai_players" min="0" max="5" value="0" required>
+                    <small>至少需要 1 名人类玩家（您）</small>
+                </div>
+                
+                <div class="form-group">
+                    <label for="background">背景故事（支持 Markdown）：</label>
+                    <textarea id="background" name="background" rows="10" required placeholder="请输入您的 TRPG 会话背景故事..."></textarea>
+                </div>
+                
+                <div class="form-group">
+                    <label for="rules">规则书（可选）：</label>
+                    <textarea id="rules" name="rules" rows="5" placeholder="请输入具体规则（例如：DnD 5e、CoC）。留空则让 AI 根据故事决定规则。"></textarea>
+                </div>
+                
+                <button type="submit">创建游戏房间</button>
+            </form>
+            
+            <div id="roomCreated" class="hidden">
+                <h3>房间已创建！</h3>
+                <p>房间 ID：<strong id="roomId"></strong></p>
+                <p>将此 ID 分享给其他玩家以加入游戏。</p>
+                <a id="joinLink" href="#" class="btn-primary">进入房间</a>
+            </div>
+        </div>
+    </div>
+    
+    <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+    <script>
+        const socket = io();
+        
+        document.getElementById('createForm').addEventListener('submit', (e) => {
+            e.preventDefault();
+            
+            const formData = {
+                player_name: document.getElementById('player_name').value,
+                character_background: document.getElementById('character_background').value,
+                num_players: parseInt(document.getElementById('num_players').value),
+                num_ai_players: parseInt(document.getElementById('num_ai_players').value),
+                background: document.getElementById('background').value,
+                rules: document.getElementById('rules').value
+            };
+            
+            socket.emit('create_room', formData);
+        });
+        
+        socket.on('room_created', (data) => {
+            // Automatically redirect to the room with player info in URL
+            const playerName = document.getElementById('player_name').value;
+            const characterBackground = document.getElementById('character_background').value;
+            const params = new URLSearchParams({
+                player: playerName,
+                background: characterBackground
+            });
+            window.location.href = '/room/' + data.room_id + '?' + params.toString();
+        });
+    </script>
+</body>
+</html>

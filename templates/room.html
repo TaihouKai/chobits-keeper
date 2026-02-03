@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TRPG 聊天室 - 游戏房间</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <div class="room-container">
+        <div class="sidebar">
+            <h2>游戏信息</h2>
+            <div id="roomInfo">
+                <h3>背景故事</h3>
+                <div id="background" class="info-box"></div>
+                
+                <h3>规则</h3>
+                <div id="rules" class="info-box"></div>
+                
+                <h3>玩家</h3>
+                <div id="playersList"></div>
+            </div>
+        </div>
+        
+        <div class="main-content">
+            <div class="chat-header">
+                <h2>游戏房间：<span id="roomId">{{ room_id }}</span></h2>
+                <div id="playerNameDisplay"></div>
+            </div>
+            
+            <div id="chatMessages" class="chat-messages"></div>
+            
+            <div class="chat-input-container">
+                <input type="text" id="messageInput" placeholder="输入您的消息..." autocomplete="off">
+                <button id="sendButton">发送</button>
+                <button id="commitButton" class="commit-button">提交回合</button>
+            </div>
+            
+            <div id="diceRollArea" class="dice-roll-area hidden">
+                <h3>需要投掷骰子</h3>
+                <div id="diceRollInfo"></div>
+                <div id="diceRollControls">
+                    <button id="rollDiceButton" onclick="rollDice()">投掷骰子</button>
+                    <div id="diceResult"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script>
+        const socket = io();
+        const roomId = '{{ room_id }}';
+        let playerName = '';
+        let characterBackground = '';
+        let isCommitting = false; // Prevent double commit
+        let allPlayersCommitted = false; // Track if all players have committed
+        let messagesDisplayed = new Set(); // Track displayed messages to prevent duplicates
+        
+        // Get player info from URL parameters
+        const urlParams = new URLSearchParams(window.location.search);
+        playerName = urlParams.get('player') || '玩家';
+        characterBackground = urlParams.get('background') || '';
+        
+        // If no URL params, show a form for joining (for players joining via room ID)
+        if (!urlParams.has('player')) {
+            // Show a simple form for joining players
+            const joinForm = document.createElement('div');
+            joinForm.id = 'joinForm';
+            joinForm.style.cssText = 'position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: white; padding: 20px; border: 2px solid #333; z-index: 1000;';
+            joinForm.innerHTML = `
+                <h3>加入游戏</h3>
+                <label>您的姓名：<input type="text" id="joinPlayerName" value="玩家"></label><br><br>
+                <label>角色背景资料：<textarea id="joinCharacterBackground" rows="5" placeholder="可选：输入您的角色背景资料"></textarea></label><br><br>
+                <button onclick="submitJoin()">加入</button>
+            `;
+            document.body.appendChild(joinForm);
+            
+            window.submitJoin = function() {
+                playerName = document.getElementById('joinPlayerName').value || '玩家';
+                characterBackground = document.getElementById('joinCharacterBackground').value || '';
+                document.body.removeChild(joinForm);
+                document.getElementById('playerNameDisplay').textContent = '当前身份：' + playerName;
+                socket.emit('join_room', {
+                    room_id: roomId,
+                    player_name: playerName,
+                    character_background: characterBackground
+                });
+            };
+        } else {
+            document.getElementById('playerNameDisplay').textContent = '当前身份：' + playerName;
+            socket.emit('join_room', {
+                room_id: roomId,
+                player_name: playerName,
+                character_background: characterBackground
+            });
+        }
+        
+        socket.on('room_info', (data) => {
+            // Display background and rules
+            const markedInstance = typeof marked !== 'undefined' ? marked : window.marked;
+            if (markedInstance && markedInstance.parse) {
+                document.getElementById('background').innerHTML = markedInstance.parse(data.background || '未提供背景故事');
+                document.getElementById('rules').innerHTML = markedInstance.parse(data.rules || 'AI 将根据故事决定规则');
+            } else {
+                document.getElementById('background').textContent = data.background || '未提供背景故事';
+                document.getElementById('rules').textContent = data.rules || 'AI 将根据故事决定规则';
+            }
+            
+            // Display players with character information
+            const playersList = document.getElementById('playersList');
+            playersList.innerHTML = '';
+            data.players.forEach(player => {
+                const playerDiv = document.createElement('div');
+                playerDiv.className = 'player-item';
+                playerDiv.setAttribute('data-player-name', player.name);
+                let icon = '👤';
+                if (player.type === 'ai') icon = '🤖';
+                else if (player.type === 'game_keeper') icon = '🎲';
+                
+                const playerNameDiv = document.createElement('div');
+                playerNameDiv.className = 'player-name-header';
+                playerNameDiv.innerHTML = `<span class="player-name" onclick="togglePlayerInfo('${player.name}')">${player.name}</span> <span class="player-type">${icon}</span>`;
+                playerDiv.appendChild(playerNameDiv);
+                
+                // Character info (collapsible)
+                const infoDiv = document.createElement('div');
+                infoDiv.id = `player-info-${player.name}`;
+                infoDiv.className = 'player-info hidden';
+                
+                if (player.character_background || (player.filtered_attributes && Object.keys(player.filtered_attributes).length > 0)) {
+                    let infoContent = '';
+                    if (player.character_background) {
+                        infoContent += `<div class="character-background"><strong>角色背景：</strong><div class="character-text">${escapeHtml(player.character_background)}</div></div>`;
+                    }
+                    if (player.filtered_attributes && Object.keys(player.filtered_attributes).length > 0) {
+                        const attrsList = Object.entries(player.filtered_attributes).map(([k, v]) => {
+                            // Handle object/array values by converting to JSON string
+                            let displayValue = v;
+                            if (typeof v === 'object' && v !== null) {
+                                displayValue = JSON.stringify(v);
+                            } else {
+                                displayValue = String(v);
+                            }
+                            return `<span class="attr-item"><strong>${escapeHtml(k)}</strong>: ${escapeHtml(displayValue)}</span>`;
+                        }).join(', ');
+                        infoContent += `<div class="character-attributes"><strong>属性：</strong>${attrsList}</div>`;
+                    }
+                    infoDiv.innerHTML = infoContent;
+                } else {
+                    infoDiv.innerHTML = '<div class="character-text">暂无角色信息</div>';
+                }
+                
+                playerDiv.appendChild(infoDiv);
+                playersList.appendChild(playerDiv);
+            });
+            
+            // Display existing messages (only if not already displayed)
+            const messagesDiv = document.getElementById('chatMessages');
+            const currentMessageCount = messagesDiv.children.length;
+            if (currentMessageCount === 0) {
+                // Only display messages if chat is empty (initial load)
+                data.messages.forEach(msg => {
+                    const msgKey = `${msg.type}-${msg.sender || ''}-${msg.message}-${msg.timestamp}`;
+                    if (!messagesDisplayed.has(msgKey)) {
+                        displayMessage(msg);
+                        messagesDisplayed.add(msgKey);
+                    }
+                });
+            }
+            
+            // Initialize turn status
+            const commitButton = document.getElementById('commitButton');
+            if (commitButton) {
+                commitButton.disabled = false;
+                commitButton.textContent = '提交回合';
+            }
+        });
+        
+        socket.on('message', (msg) => {
+            displayMessage(msg);
+        });
+        
+        socket.on('player_info_updated', (data) => {
+            // When attributes are updated, request updated player info without reloading messages
+            // This prevents duplicate message display
+            socket.emit('get_player_info', {
+                room_id: roomId
+            });
+        });
+        
+        socket.on('player_list_updated', (data) => {
+            // Update player list without reloading messages
+            const playersList = document.getElementById('playersList');
+            playersList.innerHTML = '';
+            data.players.forEach(player => {
+                const playerDiv = document.createElement('div');
+                playerDiv.className = 'player-item';
+                playerDiv.setAttribute('data-player-name', player.name);
+                let icon = '👤';
+                if (player.type === 'ai') icon = '🤖';
+                else if (player.type === 'game_keeper') icon = '🎲';
+                
+                const playerNameDiv = document.createElement('div');
+                playerNameDiv.className = 'player-name-header';
+                playerNameDiv.innerHTML = `<span class="player-name" onclick="togglePlayerInfo('${player.name}')">${player.name}</span> <span class="player-type">${icon}</span>`;
+                playerDiv.appendChild(playerNameDiv);
+                
+                // Character info (collapsible)
+                const infoDiv = document.createElement('div');
+                infoDiv.id = `player-info-${player.name}`;
+                infoDiv.className = 'player-info hidden';
+                
+                if (player.character_background || (player.filtered_attributes && Object.keys(player.filtered_attributes).length > 0)) {
+                    let infoContent = '';
+                    if (player.character_background) {
+                        infoContent += `<div class="character-background"><strong>角色背景：</strong><div class="character-text">${escapeHtml(player.character_background)}</div></div>`;
+                    }
+                    if (player.filtered_attributes && Object.keys(player.filtered_attributes).length > 0) {
+                        const attrsList = Object.entries(player.filtered_attributes).map(([k, v]) => {
+                            let displayValue = v;
+                            if (typeof v === 'object' && v !== null) {
+                                displayValue = JSON.stringify(v);
+                            } else {
+                                displayValue = String(v);
+                            }
+                            return `<span class="attr-item"><strong>${escapeHtml(k)}</strong>: ${escapeHtml(displayValue)}</span>`;
+                        }).join(', ');
+                        infoContent += `<div class="character-attributes"><strong>属性：</strong>${attrsList}</div>`;
+                    }
+                    infoDiv.innerHTML = infoContent;
+                } else {
+                    infoDiv.innerHTML = '<div class="character-text">暂无角色信息</div>';
+                }
+                
+                playerDiv.appendChild(infoDiv);
+                playersList.appendChild(playerDiv);
+            });
+        });
+        
+        socket.on('error', (data) => {
+            alert('Error: ' + data.message);
+        });
+        
+        function displayMessage(msg) {
+            // Prevent duplicate messages
+            const msgKey = `${msg.type}-${msg.sender || ''}-${msg.message}-${msg.timestamp}`;
+            if (messagesDisplayed.has(msgKey)) {
+                return; // Skip if already displayed
+            }
+            messagesDisplayed.add(msgKey);
+            
+            const messagesDiv = document.getElementById('chatMessages');
+            const messageDiv = document.createElement('div');
+            messageDiv.className = 'message ' + msg.type;
+            
+            let content = '';
+            if (msg.type === 'game_keeper') {
+                content = `<div class="message-header"><strong class="game-keeper-name">${msg.sender}</strong></div><div class="message-content">${escapeHtml(msg.message)}</div>`;
+            } else if (msg.type === 'player') {
+                content = `<div class="message-header"><strong>${escapeHtml(msg.sender)}</strong></div><div class="message-content">${escapeHtml(msg.message)}</div>`;
+            } else {
+                content = `<div class="message-content system-message">${escapeHtml(msg.message)}</div>`;
+            }
+            
+            messageDiv.innerHTML = content;
+            messagesDiv.appendChild(messageDiv);
+            messagesDiv.scrollTop = messagesDiv.scrollHeight;
+            
+            // Check for dice roll indicators
+            if (msg.message.includes('[DICE_ROLL:')) {
+                const diceMatch = msg.message.match(/\[DICE_ROLL:\s*([^\]]+)\]/);
+                if (diceMatch) {
+                    showDiceRoll(diceMatch[1]);
+                }
+            }
+        }
+        
+        let currentDiceNotation = '';
+        
+        function showDiceRoll(diceNotation) {
+            const diceArea = document.getElementById('diceRollArea');
+            const diceInfo = document.getElementById('diceRollInfo');
+            const diceResult = document.getElementById('diceResult');
+            currentDiceNotation = diceNotation;
+            diceInfo.textContent = `需要投掷：${diceNotation}`;
+            diceResult.textContent = '';
+            diceArea.classList.remove('hidden');
+        }
+        
+        function rollDice() {
+            if (!currentDiceNotation) return;
+            
+            // Parse dice notation (e.g., "d20", "D20", "2d6", "1d20+5", "D100")
+            // Support both uppercase and lowercase 'd'
+            const diceMatch = currentDiceNotation.match(/(\d*)[dD](\d+)([+-]\d+)?/i);
+            if (!diceMatch) {
+                alert('无效的骰子格式');
+                return;
+            }
+            
+            const numDice = parseInt(diceMatch[1]) || 1;
+            const diceSize = parseInt(diceMatch[2]);
+            const modifier = diceMatch[3] ? parseInt(diceMatch[3]) : 0;
+            
+            // Roll dice
+            let total = 0;
+            const rolls = [];
+            for (let i = 0; i < numDice; i++) {
+                const roll = Math.floor(Math.random() * diceSize) + 1;
+                rolls.push(roll);
+                total += roll;
+            }
+            total += modifier;
+            
+            // Display result
+            const diceResult = document.getElementById('diceResult');
+            let resultText = '';
+            if (numDice === 1) {
+                resultText = `投掷 ${currentDiceNotation}，结果为 ${total}`;
+            } else {
+                resultText = `投掷 ${currentDiceNotation}，结果为 [${rolls.join(', ')}]`;
+                if (modifier !== 0) {
+                    resultText += ` ${modifier > 0 ? '+' : ''}${modifier}`;
+                }
+                resultText += ` = ${total}`;
+            }
+            diceResult.textContent = resultText;
+            
+            // Send result to game keeper (this will trigger game keeper response)
+            socket.emit('send_message', {
+                room_id: roomId,
+                message: `${playerName} 投掷了 ${currentDiceNotation}，结果为 ${total}`,
+                player_name: playerName
+            });
+            
+            // Hide dice area after a delay
+            setTimeout(() => {
+                document.getElementById('diceRollArea').classList.add('hidden');
+            }, 3000);
+        }
+        
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+        
+        function togglePlayerInfo(playerName) {
+            const infoDiv = document.getElementById(`player-info-${playerName}`);
+            if (infoDiv) {
+                infoDiv.classList.toggle('hidden');
+            }
+        }
+        
+        document.getElementById('sendButton').addEventListener('click', sendMessage);
+        document.getElementById('commitButton').addEventListener('click', commitTurn);
+        document.getElementById('messageInput').addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                sendMessage();
+            }
+        });
+        
+        function sendMessage() {
+            const input = document.getElementById('messageInput');
+            const message = input.value.trim();
+            
+            if (message) {
+                socket.emit('send_message', {
+                    room_id: roomId,
+                    message: message,
+                    player_name: playerName
+                });
+                input.value = '';
+            }
+        }
+        
+        function commitTurn() {
+            if (isCommitting || allPlayersCommitted) {
+                if (allPlayersCommitted) {
+                    alert('所有玩家已提交回合，请等待游戏主持人响应。');
+                } else {
+                    alert('请勿重复提交回合，请稍候。');
+                }
+                return;
+            }
+            isCommitting = true;
+            const commitButton = document.getElementById('commitButton');
+            commitButton.disabled = true;
+            
+            // Don't show message here - server will send it with the count
+            socket.emit('commit_turn', {
+                room_id: roomId,
+                player_name: playerName
+            });
+            
+            // Re-enable after a short delay (if not all committed)
+            setTimeout(() => {
+                isCommitting = false;
+                if (!allPlayersCommitted) {
+                    commitButton.disabled = false;
+                }
+            }, 2000);
+        }
+    </script>
+</body>
+</html>
